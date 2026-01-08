@@ -3,11 +3,18 @@
   "version": "1.0.0",
   "description": "Comprehensive Uniswap V4 position tracker with fee calculations and P&L tracking",
   "main": "dist/index.js",
+  "overrides": {
+    "glob": "^10.3.10",
+    "inflight": "npm:lru-cache@^10.0.0",
+    "@uniswap/v3-staker": "1.0.2"
+  },
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "track": "ts-node src/tracker.ts",
+    "server": "ts-node src/server.ts",
+    "server:prod": "node dist/server.js",
     "test": "jest"
   },
   "keywords": [
@@ -28,12 +35,16 @@
     "node-cron": "^3.0.3",
     "axios": "^1.7.9",
     "better-sqlite3": "^11.7.0",
-    "ethers": "^6.13.4"
+    "ethers": "^6.13.4",
+    "express": "^4.21.0",
+    "cors": "^2.8.5"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/better-sqlite3": "^7.6.12",
     "@types/node-cron": "^3.0.11",
+    "@types/express": "^4.17.21",
+    "@types/cors": "^2.8.17",
     "typescript": "^5.7.2",
     "ts-node": "^10.9.2",
     "jest": "^29.7.0",
