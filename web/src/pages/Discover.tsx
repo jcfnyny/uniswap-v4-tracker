@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { getConfig, getPositions, discoverPositions } from '../api/client';
@@ -6,6 +6,7 @@ import { getConfig, getPositions, discoverPositions } from '../api/client';
 function Discover() {
   const queryClient = useQueryClient();
   const [discoveredIds, setDiscoveredIds] = useState<string[]>([]);
+  const [walletAddress, setWalletAddress] = useState('');
 
   const { data: config } = useQuery({
     queryKey: ['config'],
@@ -17,8 +18,15 @@ function Discover() {
     queryFn: getPositions,
   });
 
+  // Initialize wallet address from config
+  useEffect(() => {
+    if (config?.walletAddress && !walletAddress) {
+      setWalletAddress(config.walletAddress);
+    }
+  }, [config, walletAddress]);
+
   const discoverMutation = useMutation({
-    mutationFn: discoverPositions,
+    mutationFn: (address: string) => discoverPositions(address),
     onSuccess: (data) => {
       setDiscoveredIds(data.tokenIds);
       queryClient.invalidateQueries({ queryKey: ['positions'] });
@@ -27,41 +35,58 @@ function Discover() {
 
   const existingTokenIds = new Set(existingPositions?.map(p => p.token_id) || []);
 
+  const isValidAddress = /^0x[a-fA-F0-9]{40}$/.test(walletAddress);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isValidAddress) {
+      discoverMutation.mutate(walletAddress);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Discover Positions</h1>
         <p className="mt-1 text-gray-500">
-          Find Uniswap V4 positions for your wallet address
+          Find Uniswap V4 positions for any wallet address
         </p>
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <form onSubmit={handleSubmit} className="bg-white rounded-lg border border-gray-200 p-6">
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="walletAddress" className="block text-sm font-medium text-gray-700 mb-1">
               Wallet Address
             </label>
             <input
+              id="walletAddress"
               type="text"
-              value={config?.walletAddress || ''}
-              readOnly
-              className="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-700"
+              value={walletAddress}
+              onChange={(e) => setWalletAddress(e.target.value)}
+              placeholder="0x..."
+              className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                walletAddress && !isValidAddress
+                  ? 'border-red-300 bg-red-50'
+                  : 'border-gray-300 bg-white'
+              }`}
             />
-            <p className="mt-1 text-xs text-gray-500">
-              Configure in .env file to change wallet address
-            </p>
+            {walletAddress && !isValidAddress && (
+              <p className="mt-1 text-xs text-red-500">
+                Please enter a valid Ethereum address (0x followed by 40 hex characters)
+              </p>
+            )}
           </div>
 
           <button
-            onClick={() => discoverMutation.mutate()}
-            disabled={discoverMutation.isPending}
+            type="submit"
+            disabled={discoverMutation.isPending || !isValidAddress}
             className="w-full inline-flex justify-center items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {discoverMutation.isPending ? 'Discovering...' : 'Discover Positions'}
           </button>
         </div>
-      </div>
+      </form>
 
       {discoverMutation.isError && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4">

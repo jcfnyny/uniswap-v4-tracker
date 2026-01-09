@@ -6,6 +6,7 @@ import type {
   PortfolioSummary,
   DiscoverResult,
   TrackAllResult,
+  LivePositionData,
 } from '../types';
 
 const API_BASE = '/api';
@@ -53,9 +54,10 @@ export async function trackPosition(tokenId: string): Promise<PositionSnapshot> 
   });
 }
 
-export async function discoverPositions(): Promise<DiscoverResult> {
+export async function discoverPositions(walletAddress?: string): Promise<DiscoverResult> {
   return fetchJson<DiscoverResult>(`${API_BASE}/positions/discover`, {
     method: 'POST',
+    body: JSON.stringify({ walletAddress }),
   });
 }
 
@@ -71,4 +73,8 @@ export async function getPortfolioSummary(): Promise<PortfolioSummary> {
 
 export async function getConfig(): Promise<{ walletAddress: string }> {
   return fetchJson<{ walletAddress: string }>(`${API_BASE}/config`);
+}
+
+export async function getLivePositionData(tokenId: string): Promise<LivePositionData> {
+  return fetchJson<LivePositionData>(`${API_BASE}/positions/${tokenId}/live`);
 }

@@ -72,3 +72,26 @@ export interface TrackAllResult {
   successful: number;
   snapshots: PositionSnapshot[];
 }
+
+export interface LivePositionData {
+  tokenId: string;
+  poolKey: {
+    currency0: string;
+    currency1: string;
+    fee: number;
+    tickSpacing: number;
+    hooks: string;
+  };
+  tickLower: number;
+  tickUpper: number;
+  liquidity: string;
+  currentTick: number;
+  sqrtPriceX96: string;
+  token0Amount: string;
+  token1Amount: string;
+  unclaimedFees0: string;
+  unclaimedFees1: string;
+  inRange: boolean;
+  token0PriceUSD: number;
+  token1PriceUSD: number;
+}

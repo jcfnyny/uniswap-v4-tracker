@@ -1,4 +1,4 @@
-import { createPublicClient, http, Address } from 'viem';
+import { createPublicClient, http, Address, keccak256, encodeAbiParameters } from 'viem';
 import { mainnet } from 'viem/chains';
 import { PositionDetails, PoolState, PositionInfo } from '../types';
 
@@ -141,18 +141,27 @@ export class BlockchainService {
   }
 
   /**
-   * Calculate pool ID from pool key
+   * Calculate pool ID from pool key (keccak256 hash of encoded pool key)
    */
-  private getPoolId(
+  getPoolId(
     currency0: Address,
     currency1: Address,
     fee: number,
     tickSpacing: number,
     hooks: Address
-  ): string {
-    // This is a simplified version - in production, use the actual PoolId library
-    const encoded = `${currency0}${currency1}${fee}${tickSpacing}${hooks}`;
-    return encoded;
+  ): `0x${string}` {
+    // Encode the pool key struct and hash it
+    const encoded = encodeAbiParameters(
+      [
+        { name: 'currency0', type: 'address' },
+        { name: 'currency1', type: 'address' },
+        { name: 'fee', type: 'uint24' },
+        { name: 'tickSpacing', type: 'int24' },
+        { name: 'hooks', type: 'address' },
+      ],
+      [currency0, currency1, fee, tickSpacing, hooks]
+    );
+    return keccak256(encoded);
   }
 
   /**

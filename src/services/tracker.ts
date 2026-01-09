@@ -1,15 +1,13 @@
 import { Address } from 'viem';
-import { BlockchainService } from './services/blockchain';
-import { SubgraphService } from './services/subgraph';
-import { PriceService } from './services/price';
-import { DatabaseService } from './database';
+import { BlockchainService } from './blockchain';
+import { SubgraphService } from './subgraph';
+import { PriceService } from './price';
+import { DatabaseService } from '../database';
 import {
   PositionSnapshot,
   DailyPnL,
   PositionMetrics,
-  PositionDetails,
-  PoolState,
-} from './types';
+} from '../types';
 import {
   calculateUnclaimedFees,
   getTokenAmountsFromLiquidity,
@@ -17,7 +15,7 @@ import {
   isPositionInRange,
   formatUSD,
   formatPercentage,
-} from './utils/calculations';
+} from '../utils/calculations';
 
 export class PositionTracker {
   private blockchain: BlockchainService;
@@ -46,15 +44,16 @@ export class PositionTracker {
   /**
    * Discover and track all positions for the wallet
    */
-  async discoverPositions(): Promise<bigint[]> {
-    console.log(`Discovering positions for wallet: ${this.walletAddress}`);
+  async discoverPositions(walletAddress?: string): Promise<bigint[]> {
+    const targetWallet = (walletAddress || this.walletAddress) as Address;
+    console.log(`Discovering positions for wallet: ${targetWallet}`);
 
     try {
-      const tokenIds = await this.subgraph.getPositionIds(this.walletAddress);
+      const tokenIds = await this.subgraph.getPositionIds(targetWallet);
       console.log(`Found ${tokenIds.length} positions`);
 
       for (const tokenId of tokenIds) {
-        await this.savePositionDetails(tokenId);
+        await this.savePositionDetails(tokenId, targetWallet);
       }
 
       return tokenIds;
@@ -67,16 +66,22 @@ export class PositionTracker {
   /**
    * Save position details to database
    */
-  private async savePositionDetails(tokenId: bigint): Promise<void> {
+  private async savePositionDetails(tokenId: bigint, owner?: string): Promise<void> {
     try {
       const details = await this.blockchain.getPositionDetails(tokenId);
 
-      // Calculate pool ID (simplified - in production use PoolId library)
-      const poolId = `${details.poolKey.currency0}-${details.poolKey.currency1}-${details.poolKey.fee}`;
+      // Calculate pool ID using keccak256 hash
+      const poolId = this.blockchain.getPoolId(
+        details.poolKey.currency0,
+        details.poolKey.currency1,
+        details.poolKey.fee,
+        details.poolKey.tickSpacing,
+        details.poolKey.hooks
+      );
 
       this.database.savePosition(
         tokenId,
-        this.walletAddress,
+        owner || this.walletAddress,
         poolId,
         details.poolKey.currency0,
         details.poolKey.currency1,
@@ -89,7 +94,22 @@ export class PositionTracker {
 
       console.log(`Saved position ${tokenId} to database`);
     } catch (error) {
-      console.error(`Error saving position ${tokenId}:`, error);
+      console.error(`Error fetching blockchain details for position ${tokenId}, saving minimal data`);
+
+      // Save minimal position data even without blockchain details
+      this.database.savePosition(
+        tokenId,
+        owner || this.walletAddress,
+        'unknown',
+        '0x0000000000000000000000000000000000000000',
+        '0x0000000000000000000000000000000000000000',
+        0,
+        0,
+        '0x0000000000000000000000000000000000000000',
+        0,
+        0
+      );
+      console.log(`Saved minimal position ${tokenId} to database`);
     }
   }
 
@@ -103,8 +123,14 @@ export class PositionTracker {
       // Get position details from blockchain
       const details = await this.blockchain.getPositionDetails(tokenId);
 
-      // Calculate pool ID
-      const poolId = `${details.poolKey.currency0}-${details.poolKey.currency1}-${details.poolKey.fee}`;
+      // Calculate pool ID using keccak256 hash
+      const poolId = this.blockchain.getPoolId(
+        details.poolKey.currency0,
+        details.poolKey.currency1,
+        details.poolKey.fee,
+        details.poolKey.tickSpacing,
+        details.poolKey.hooks
+      );
 
       // Get pool state
       const poolState = await this.blockchain.getPoolState(poolId);
@@ -291,7 +317,7 @@ export class PositionTracker {
     const dailyPnL = this.database.getDailyPnL(tokenId, 7);
     if (dailyPnL.length > 0) {
       console.log(`\nRecent Daily P&L:`);
-      dailyPnL.forEach((pnl) => {
+      dailyPnL.forEach((pnl: DailyPnL) => {
         console.log(
           `  ${pnl.date}: ${formatUSD(pnl.totalPnLUSD)} (${formatPercentage(pnl.percentageChange)})`
         );
@@ -332,6 +358,117 @@ export class PositionTracker {
     console.log(`  Total Value: ${formatUSD(totalValue)}`);
     console.log(`  Total Fees Earned: ${formatUSD(totalFees)}`);
     console.log(`  Total Unrealized P&L: ${formatUSD(totalPnL)}`);
+  }
+
+  /**
+   * Get live position data from blockchain
+   */
+  async getLivePositionData(tokenId: bigint): Promise<{
+    tokenId: bigint;
+    poolKey: {
+      currency0: string;
+      currency1: string;
+      fee: number;
+      tickSpacing: number;
+      hooks: string;
+    };
+    tickLower: number;
+    tickUpper: number;
+    liquidity: bigint;
+    currentTick: number;
+    sqrtPriceX96: bigint;
+    token0Amount: bigint;
+    token1Amount: bigint;
+    unclaimedFees0: bigint;
+    unclaimedFees1: bigint;
+    inRange: boolean;
+    token0PriceUSD: number;
+    token1PriceUSD: number;
+  } | null> {
+    try {
+      // Get position details from blockchain
+      const details = await this.blockchain.getPositionDetails(tokenId);
+
+      // Calculate pool ID using keccak256 hash
+      const poolId = this.blockchain.getPoolId(
+        details.poolKey.currency0,
+        details.poolKey.currency1,
+        details.poolKey.fee,
+        details.poolKey.tickSpacing,
+        details.poolKey.hooks
+      );
+
+      // Get pool state
+      const poolState = await this.blockchain.getPoolState(poolId);
+
+      // Get fee growth inside
+      const feeGrowthInside = await this.blockchain.getFeeGrowthInside(
+        poolId,
+        details.tickLower,
+        details.tickUpper
+      );
+
+      // Get position info for fee calculation
+      const positionInfo = await this.blockchain.getPositionInfo(
+        poolId,
+        this.walletAddress,
+        details.tickLower,
+        details.tickUpper
+      );
+
+      // Calculate unclaimed fees
+      const { fee0, fee1 } = calculateUnclaimedFees(
+        details.liquidity,
+        feeGrowthInside.feeGrowthInside0X128,
+        feeGrowthInside.feeGrowthInside1X128,
+        positionInfo.feeGrowthInside0LastX128,
+        positionInfo.feeGrowthInside1LastX128
+      );
+
+      // Calculate token amounts
+      const { amount0, amount1 } = getTokenAmountsFromLiquidity(
+        details.liquidity,
+        poolState.sqrtPriceX96,
+        details.tickLower,
+        details.tickUpper,
+        poolState.tick
+      );
+
+      // Check if position is in range
+      const inRange = isPositionInRange(poolState.tick, details.tickLower, details.tickUpper);
+
+      // Get token prices
+      const [token0Price, token1Price] = await Promise.all([
+        this.price.getTokenPrice(details.poolKey.currency0),
+        this.price.getTokenPrice(details.poolKey.currency1),
+      ]);
+
+      return {
+        tokenId,
+        poolKey: {
+          currency0: details.poolKey.currency0,
+          currency1: details.poolKey.currency1,
+          fee: details.poolKey.fee,
+          tickSpacing: details.poolKey.tickSpacing,
+          hooks: details.poolKey.hooks,
+        },
+        tickLower: details.tickLower,
+        tickUpper: details.tickUpper,
+        liquidity: details.liquidity,
+        currentTick: poolState.tick,
+        sqrtPriceX96: poolState.sqrtPriceX96,
+        token0Amount: amount0,
+        token1Amount: amount1,
+        unclaimedFees0: fee0,
+        unclaimedFees1: fee1,
+        inRange,
+        token0PriceUSD: token0Price.priceUSD,
+        token1PriceUSD: token1Price.priceUSD,
+      };
+    } catch (error) {
+      console.error(`Error getting live position data for ${tokenId}:`, error);
+      return null;
+    }
   }
 
   /**

@@ -108,6 +108,23 @@ export function createApiRoutes(tracker: PositionTracker, walletAddress: string)
     }
   });
 
+  // GET /api/positions/:tokenId/live - Get live position data from blockchain
+  router.get('/positions/:tokenId/live', async (req: Request, res: Response) => {
+    try {
+      const tokenId = BigInt(req.params.tokenId);
+      const liveData = await tracker.getLivePositionData(tokenId);
+
+      if (!liveData) {
+        return res.status(500).json({ error: 'Failed to fetch live position data' });
+      }
+
+      res.json(serializeBigInt(liveData));
+    } catch (error) {
+      console.error('Error fetching live position data:', error);
+      res.status(500).json({ error: 'Failed to fetch live position data' });
+    }
+  });
+
   // GET /api/positions/:tokenId/pnl - Get daily P&L history
   router.get('/positions/:tokenId/pnl', async (req: Request, res: Response) => {
     try {
@@ -142,14 +159,23 @@ export function createApiRoutes(tracker: PositionTracker, walletAddress: string)
   // POST /api/positions/discover - Discover positions for wallet
   router.post('/positions/discover', async (req: Request, res: Response) => {
     try {
-      const tokenIds = await tracker.discoverPositions();
+      const customWallet = req.body.walletAddress;
+      const tokenIds = await tracker.discoverPositions(customWallet);
       res.json({
         tokenIds: tokenIds.map(id => id.toString()),
         count: tokenIds.length,
-        walletAddress
+        walletAddress: customWallet || walletAddress
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error discovering positions:', error);
+
+      // Check for API key errors
+      if (error.message?.includes('API key') || error.message?.includes('auth error')) {
+        return res.status(401).json({
+          error: 'Invalid Graph API key. Get a free key at https://thegraph.com/studio/'
+        });
+      }
+
       res.status(500).json({ error: 'Failed to discover positions' });
     }
   });
